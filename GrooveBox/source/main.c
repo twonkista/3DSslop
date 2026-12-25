@@ -127,6 +127,9 @@ int main(int argc, char* argv[])
 	float EQ2MidNum = 0.0f;
 	float EQ2LowNum = 0.0f;
 
+	//crossfader position: 0 = all deck 1, 0.5 = center, 1 = all deck 2
+	float crossfader = 0.5f;
+	u32 faderLine = C2D_Color32(0x70, 0x70, 0x70, 0xFF);
 
 
 	// Main loop
@@ -163,7 +166,7 @@ int main(int argc, char* argv[])
 
 		// Draw jog wheels (done)
 		// Draw volume sliders (done)
-		// Draw crossfader
+		// Draw crossfader (done)
 		// Draw cue buttons (done)
 
 		//jogwheel 1 and 2
@@ -239,6 +242,19 @@ int main(int argc, char* argv[])
 		// Although it is possible to draw them in the middle of drawing non-circular objects
 		// (sprites, images, triangles, rectangles, etc.) this is not recommended. They should either
 		// be drawn before all non-circular objects, or afterwards.
+
+		//crossfader: 100px track centered at x = 160, level with the cue buttons
+		C2D_DrawLine(110, 220, faderLine, 210, 220, faderLine, 3, 0);
+
+		//tick lines every 25px
+		for (int x = 110; x <= 210; x += 25)
+			C2D_DrawLine(x, 213, faderLine, x, 227, faderLine, 1, 0);
+
+		//crossfader knob: 25px tall (1.25x the 20px cue button), with a center line
+		float faderX = 110 + crossfader * 100;
+		C2D_DrawRectangle(faderX - 6, 207.5f, 0, 12, 25, knob_color, knob_color, knob_color, knob_color);
+		C2D_DrawLine(faderX, 210, black, faderX, 230, black, 2, 0);
+
 		C3D_FrameEnd(0);
 	}
 
