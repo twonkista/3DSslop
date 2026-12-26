@@ -36,6 +36,86 @@ static void drawEqLine(C2D_TextBuf buf, float x, float y,
 	C2D_DrawText(&text, C2D_WithColor, x, y, 0.5f, scale, scale, color);
 }
 
+typedef struct
+{
+	const char* name;
+	float bpm;
+	int length; // seconds
+} Track;
+
+// Placeholder tracks until real songs get loaded from the SD card
+static const Track tracks[] =
+{
+	{ "Test Track 1", 120.0f, 180 },
+	{ "Test Track 2", 128.0f, 215 },
+	{ "Test Track 3", 140.0f, 154 },
+};
+#define TRACK_COUNT ((int)(sizeof(tracks) / sizeof(tracks[0])))
+
+typedef struct
+{
+	int track;      // index into tracks[]
+	float position; // playback position in seconds
+} Deck;
+
+// Draws text, shrinking it if it's wider than maxWidth.
+// With C2D_AlignRight in flags, x is the right edge instead of the left.
+static void drawFitText(C2D_TextBuf buf, const char* str, u32 flags, float x, float y,
+                        float scale, float maxWidth, u32 color)
+{
+	C2D_Text text;
+	C2D_TextParse(&text, buf, str);
+
+	float width;
+	C2D_TextGetDimensions(&text, scale, scale, &width, NULL);
+	if (width > maxWidth)
+		scale *= maxWidth / width;
+
+	C2D_DrawText(&text, C2D_WithColor | flags, x, y, 0.5f, scale, scale, color);
+}
+
+// Draws one deck's half of the top screen (120px tall, starting at y)
+static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y, bool active)
+{
+	const Track* track = &tracks[deck->track];
+	u32 white  = C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF);
+	u32 orange = C2D_Color32(0xFF, 0xB3, 0x47, 0xFF);
+	u32 barBg  = C2D_Color32(0x10, 0x10, 0x10, 0xFF);
+	char str[32];
+
+	// deck label, orange when the shoulder buttons control this deck
+	snprintf(str, sizeof(str), "Deck %d", number);
+	drawFitText(buf, str, 0, 10, y + 6, 0.45f, 100, active ? orange : white);
+
+	// track name and BPM
+	drawFitText(buf, track->name, 0, 10, y + 20, 0.65f, 260, white);
+	snprintf(str, sizeof(str), "%.1f BPM", track->bpm);
+	drawFitText(buf, str, C2D_AlignRight, 365, y + 22, 0.5f, 85, white);
+
+	// next track arrow
+	u32 arrow = active ? orange : white;
+	C2D_DrawTriangle(375, y + 22, arrow, 375, y + 38, arrow, 389, y + 30, arrow, 0);
+
+	// (y + 42 to y + 82 is free for the waveform)
+
+	// playback bar
+	float progress = deck->position / track->length;
+	if (progress < 0.0f) progress = 0.0f;
+	if (progress > 1.0f) progress = 1.0f;
+	float playX = 10 + progress * 380;
+
+	C2D_DrawRectSolid(10, y + 88, 0, 380, 6, barBg);
+	C2D_DrawRectSolid(10, y + 88, 0, playX - 10, 6, orange);
+	C2D_DrawRectSolid(playX - 2, y + 84, 0, 4, 14, white);
+
+	// elapsed time on the left, track length on the right
+	int elapsed = (int)deck->position;
+	snprintf(str, sizeof(str), "%d:%02d", elapsed / 60, elapsed % 60);
+	drawFitText(buf, str, 0, 10, y + 99, 0.45f, 100, white);
+	snprintf(str, sizeof(str), "%d:%02d", track->length / 60, track->length % 60);
+	drawFitText(buf, str, C2D_AlignRight, 390, y + 99, 0.45f, 100, white);
+}
+
 int main(int argc, char* argv[])
 {
 	// gfxInitDefault();
@@ -105,7 +185,7 @@ int main(int argc, char* argv[])
 
 
 	//editable text
-	C2D_TextBuf dynamicBuffer = C2D_TextBufNew(256);
+	C2D_TextBuf dynamicBuffer = C2D_TextBufNew(512);
 	C2D_Text text;
 
 	float volume1 = 00.0f;
@@ -131,6 +211,10 @@ int main(int argc, char* argv[])
 	float crossfader = 0.5f;
 	u32 faderLine = C2D_Color32(0x70, 0x70, 0x70, 0xFF);
 
+	//decks: deck 1 starts on the first track, deck 2 on the second
+	Deck decks[2] = { { 0, 0.0f }, { 1, 0.0f } };
+	int activeDeck = 0; // 0 = deck 1, 1 = deck 2
+
 
 	// Main loop
 	while (aptMainLoop()) 
@@ -141,6 +225,26 @@ int main(int argc, char* argv[])
 		u32 kDown = hidKeysDown();
 		if (kDown & KEY_START)
 			break; // break in order to return to hbmenu
+
+		// Outer shoulders: L selects deck 1, R selects deck 2
+		if (kDown & KEY_L)
+			activeDeck = 0;
+		if (kDown & KEY_R)
+			activeDeck = 1;
+
+		// Inner shoulders: ZL = previous track, ZR = next track on the selected deck
+		int trackStep = 0;
+		if (kDown & KEY_ZL)
+			trackStep--;
+		if (kDown & KEY_ZR)
+			trackStep++;
+		if (trackStep != 0)
+		{
+			Deck* deck = &decks[activeDeck];
+			deck->track = (deck->track + trackStep + TRACK_COUNT) % TRACK_COUNT;
+			deck->position = 0.0f;
+		}
+
 		// printf("\x1b[1;1HSimple citro2d shapes example");
 		// printf("\x1b[2;1HCPU:     %6.2f%%\x1b[K", C3D_GetProcessingTime()*6.0f);
 		// printf("\x1b[3;1HGPU:     %6.2f%%\x1b[K", C3D_GetDrawingTime()*6.0f);
@@ -151,11 +255,17 @@ int main(int argc, char* argv[])
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 		C2D_TargetClear(top, clrClear);
 		C2D_SceneBegin(top);
+		C2D_TextBufClear(dynamicBuffer);
 
 		// Draw waveforms
-		// Draw track names
-		// Draw BPM
+		// Draw track names (done)
+		// Draw BPM (done)
+		// Draw playback bars (done)
 		// Draw beat grid
+		drawDeckInfo(dynamicBuffer, &decks[0], 1, 0, activeDeck == 0);
+		drawDeckInfo(dynamicBuffer, &decks[1], 2, 120, activeDeck == 1);
+		C2D_DrawRectSolid(0, 119, 0, SCREEN_WIDTH, 2, black); //line between the decks
+		
 
 
 		//Bottom Screen
@@ -168,6 +278,9 @@ int main(int argc, char* argv[])
 		// Draw volume sliders (done)
 		// Draw crossfader (done)
 		// Draw cue buttons (done)
+
+		//orange ring around the selected deck's jog wheel
+		C2D_DrawCircleSolid(activeDeck == 0 ? 80 : 240, 60, 0, 53, lightOrange);
 
 		//jogwheel 1 and 2
 		for (int r = 50; r >= 40; r--)
@@ -202,8 +315,6 @@ int main(int argc, char* argv[])
 		//slider knobs
 		C2D_DrawRectangle(10, 125, 0, 10, 10, knob_color, knob_color, knob_color, knob_color);
 		C2D_DrawRectangle(170, 125, 0, 10, 10, knob_color, knob_color, knob_color, knob_color);
-
-		C2D_TextBufClear(dynamicBuffer);
 
 		C2D_TextParse(&vol1Percent, dynamicBuffer, volume1Text);
 		C2D_TextParse(&vol2Percent, dynamicBuffer, volume2Text);
